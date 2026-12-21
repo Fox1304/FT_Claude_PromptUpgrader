@@ -51,7 +51,7 @@ Put them at the start or the end of a prompt; they are removed before it is sent
 
 - **Claude Code 2.1.288 or later** (terminal, or the desktop app's Code tab).
 - **Mods (plugin hooks modules) enabled for your account.** They are an early-access feature that Anthropic switches on per account. When the switch is off, Claude Code still installs the mod but does not load it.
-- Access to the models it uses: by default `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`, plus `claude-fable-5-2` when you choose Fable (change them in the options). The upgrader's reads and rewrites run on your own account, like any other Claude Code request.
+- Access to the models it uses: by default `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`, plus `claude-fable-5-2` when you choose Fable (change them in the options). The upgrader's reads and rewrites run on your own account, like any other Claude Code request.
 - macOS for one fallback only: when the app cannot put text in your prompt box or clipboard, the mod uses `pbcopy`. Elsewhere that one fallback is skipped.
 - No other dependency: no npm install, no build step.
 
@@ -114,8 +114,8 @@ Set them in `/config` (or under `pluginConfigs` in `~/.claude/settings.json`):
 | Option | Default | What it does |
 |---|---|---|
 | `fableModel` | `claude-fable-5-2` | the model id used for Fable picks (never picked on its own) |
-| `opusModel` | `claude-opus-5-5` | the model id used for Opus picks |
-| `sonnetModel` | `claude-sonnet-5-5` | the model id used for Sonnet picks and rewrites |
+| `opusModel` | `claude-opus-5-6` | the model id used for Opus picks |
+| `sonnetModel` | `claude-sonnet-5-6` | the model id used for Sonnet picks and rewrites |
 | `haikuModel` | `claude-haiku-5-5` | the model id used for Haiku picks and for reading prompts |
 | `cacheMinutes` | `60` | how long a model's prompt cache counts as warm after its last answer |
 | `usageWarnPercent` | `80` | plan usage share that triggers a warning |

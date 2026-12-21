@@ -1,6 +1,6 @@
 {
   "name": "prompt-pilot",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Picks the model and effort for each prompt (you confirm), and upgrades substantial prompts through a short question panel before they run",
   "author": {
     "name": "Fox1304",
@@ -26,13 +26,13 @@
       "type": "string",
       "title": "Opus model id",
       "description": "The model the chooser sends Opus prompts to.",
-      "default": "claude-opus-5-5"
+      "default": "claude-opus-5-6"
     },
     "sonnetModel": {
       "type": "string",
       "title": "Sonnet model id",
       "description": "The model the chooser sends Sonnet prompts to.",
-      "default": "claude-sonnet-5-5"
+      "default": "claude-sonnet-5-6"
     },
     "haikuModel": {
       "type": "string",
