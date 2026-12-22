@@ -74,6 +74,19 @@ claude plugin install prompt-pilot@claude-prompt-upgrader --scope user
 
 To remove it: `/plugin uninstall prompt-pilot`, or `claude plugin uninstall prompt-pilot@claude-prompt-upgrader`.
 
+### Update
+
+Claude Code does not update plugins from third-party marketplaces on its own unless you ask it to. To turn that on, type `/plugin`, open the **Marketplaces** tab, select `claude-prompt-upgrader` and turn auto-update on.
+
+To update by hand, from a shell:
+
+```
+claude plugin marketplace update claude-prompt-upgrader
+claude plugin update prompt-pilot@claude-prompt-upgrader
+```
+
+Then type `/reload-plugins` in a running session, or restart Claude Code.
+
 ### In cloud sessions (claude.ai/code)
 
 A cloud session reads only the repository's own settings, so a mod installed on your machine is not there. To have it in a project's cloud sessions, add this to that repository's `.claude/settings.json`:

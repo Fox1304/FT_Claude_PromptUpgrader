@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { PANE, READ_CLEAR, READ_WITH_QUESTIONS, READ_WITH_SIX_QUESTIONS, REWRITE, step, typed, world } from './world'
 
 const NOW = new Date(2026, 9, 12, 15, 0).getTime()
-const STEP = { turnId: 't1', index: 0, model: 'claude-opus-5-5', effort: 'high' as const, messageCount: 3 }
+const STEP = { turnId: 't1', index: 0, model: 'claude-opus-5-6', effort: 'high' as const, messageCount: 3 }
 const PROMPT = 'Add a cache to the scanner so we stop paying for repeated scans of the same page'
 const IMPROVED = `Cache scan results so a second scan of the same page skips the API call.
 - Scope: scan results only; leave image uploads alone.
@@ -70,7 +70,7 @@ test('answers, own words and a model change go into the improved prompt, which l
   expect(w.closed).toContain('prompt-upgrader')
   expect(w.asked).toHaveLength(0)
   await step($.turn.step(STEP))
-  expect(w.steps.at(-1)).toEqual({ model: 'claude-sonnet-5-5', effort: 'xhigh' })
+  expect(w.steps.at(-1)).toEqual({ model: 'claude-sonnet-5-6', effort: 'xhigh' })
   await ui.unmount()
 })
 
@@ -94,7 +94,7 @@ test('copy keeps the panel open; edit hands the prompt to the box and its next s
   expect(w.asked).toHaveLength(0)
   expect(w.submitted.at(-1)?.text).toContain('Also log cache hits.')
   await step($.turn.step(STEP))
-  expect(w.steps.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'xhigh' })
+  expect(w.steps.at(-1)).toEqual({ model: 'claude-opus-5-6', effort: 'xhigh' })
 })
 
 test('a requested change rewrites it, and can be taken back', async ($, on) => {

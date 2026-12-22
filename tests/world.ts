@@ -104,7 +104,7 @@ export const world = (on: On, setup: Setup = {}) => {
     },
   }))
   on('turn.start', ($, e) => ({ turnId: e.turnId }))
-  on('session.model', () => ({ value: setup.model ?? 'claude-opus-5-5' }))
+  on('session.model', () => ({ value: setup.model ?? 'claude-opus-5-6' }))
   on('session.root', () => ({ value: '/work/app' }))
   on('fs.read', ($, e) => ({ value: e.path === '/work/app/CLAUDE.md' ? '# App\nTests live in tests/. Never touch vendor/.' : '' }))
   on('model.complete', ($, e) => {

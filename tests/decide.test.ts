@@ -197,7 +197,7 @@ test('remembered answers: the newest per question wins, matched by question then
 test('Fable is the top tier: its ids, tags and rungs, and a conversation on it stays there unless the person moves it', async () => {
   expect(tierOf('claude-fable-5-2')).toBe('fable')
   expect(tierOf('claude-mythos-5-2')).toBe('fable')
-  expect(tierOf('claude-opus-5-5[1m]')).toBe('opus')
+  expect(tierOf('claude-opus-5-6[1m]')).toBe('opus')
   expect(parseTags('!fable !max refactor the parser')).toMatchObject({ text: 'refactor the parser', model: 'fable', effort: 'max' })
   expect(neighbours({ model: 'opus', effort: 'max' }).up).toEqual({ model: 'fable', effort: 'high' })
   expect(neighbours({ model: 'fable', effort: 'max' }).up).toBeUndefined()

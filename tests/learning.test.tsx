@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { BAND, step, typed, world } from './world'
 
 const NOW = new Date(2026, 9, 13, 10, 0).getTime()
-const STEP = { turnId: 't1', index: 0, model: 'claude-opus-5-5', effort: 'high' as const, messageCount: 3 }
+const STEP = { turnId: 't1', index: 0, model: 'claude-opus-5-6', effort: 'high' as const, messageCount: 3 }
 const DONE = { turnId: 't0', answer: 'ok', durationMs: 1000, isAborted: false, reason: 'answer' as const }
 const COMMAND = { origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 100 } }
 const KEEP = 'Opus · High (recommended)'
@@ -20,7 +20,7 @@ test('after five kept recommendations for a kind of task, the chooser stops aski
   await $.prompt.submit(typed(task(6)))
   expect(w.asked).toHaveLength(5)
   await step($.turn.step(STEP))
-  expect(w.steps.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+  expect(w.steps.at(-1)).toEqual({ model: 'claude-opus-5-6', effort: 'high' })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     expect(await ui.find({ type: 'Text', text: ' · auto' })).toBeDefined()
@@ -47,7 +47,7 @@ test('a different choice, in the dialog or by tag, brings the question back; /ch
 })
 
 test("a costly switch is always asked, even for a trusted kind of task", async ($, on) => {
-  const w = world(on, { messages: [{ role: 'assistant', text: 'Done.', toolUses: [] }], tokens: 90_000, model: 'claude-sonnet-5-5', picks: [undefined] })
+  const w = world(on, { messages: [{ role: 'assistant', text: 'Done.', toolUses: [] }], tokens: 90_000, model: 'claude-sonnet-5-6', picks: [undefined] })
   mock.clock(on, { now: NOW })
   w.stored.trust = { 'hard, deep problem': { streak: 9, at: NOW } }
   await $.turn.complete(DONE)

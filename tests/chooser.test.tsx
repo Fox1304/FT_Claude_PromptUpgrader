@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { BAND, HISTORY, step, typed, world } from './world'
 
 const NOW = new Date(2026, 9, 12, 15, 0).getTime()
-const STEP = { turnId: 't1', index: 0, model: 'claude-opus-5-5', effort: 'high' as const, messageCount: 3 }
+const STEP = { turnId: 't1', index: 0, model: 'claude-opus-5-6', effort: 'high' as const, messageCount: 3 }
 const DONE = { turnId: 't0', answer: 'ok', durationMs: 1000, isAborted: false, reason: 'answer' as const }
 const COMMAND = { origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 100 } }
 
@@ -19,8 +19,8 @@ test('a new task is confirmed in the dialog, and every request of the turn goes 
   await step($.turn.step(STEP))
   await step($.turn.step({ ...STEP, index: 1 }))
   expect(w.steps).toEqual([
-    { model: 'claude-opus-5-5', effort: 'xhigh' },
-    { model: 'claude-opus-5-5', effort: 'xhigh' },
+    { model: 'claude-opus-5-6', effort: 'xhigh' },
+    { model: 'claude-opus-5-6', effort: 'xhigh' },
   ])
   expect(w.statuses.at(-1)).toBe('◆ Opus · Extra · engineering task')
 
@@ -30,7 +30,7 @@ test('a new task is confirmed in the dialog, and every request of the turn goes 
 
   // A subagent's requests are left alone.
   await step($.turn.step({ ...STEP, agentId: 'a1' }))
-  expect(w.steps.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+  expect(w.steps.at(-1)).toEqual({ model: 'claude-opus-5-6', effort: 'high' })
 })
 
 test('a tag forces the pick with no dialog, and an unclear prompt is settled by a quick Haiku read', async ($, on) => {
@@ -39,18 +39,18 @@ test('a tag forces the pick with no dialog, and an unclear prompt is settled by 
   await $.prompt.submit(typed('fix the flaky login test !sonnet'))
   expect(w.asked).toHaveLength(0)
   await step($.turn.step(STEP))
-  expect(w.steps.at(-1)).toEqual({ model: 'claude-sonnet-5-5', effort: 'high' })
+  expect(w.steps.at(-1)).toEqual({ model: 'claude-sonnet-5-6', effort: 'high' })
 
   await $.prompt.submit(typed('!! make the onboarding screen feel a little nicer and warmer for new parents'))
   expect(w.completions.map(one => one.model)).toEqual(['haiku'])
   expect(w.asked[0]?.question).toBe('Small UI tweak: run it on Sonnet · High?')
   // Dismissed: the recommended pick runs.
   await step($.turn.step(STEP))
-  expect(w.steps.at(-1)).toEqual({ model: 'claude-sonnet-5-5', effort: 'high' })
+  expect(w.steps.at(-1)).toEqual({ model: 'claude-sonnet-5-6', effort: 'high' })
 })
 
 test('a costly switch mid-conversation offers switch, stay, or a new conversation with a recap', async ($, on) => {
-  const w = world(on, { messages: HISTORY, tokens: 90_000, model: 'claude-sonnet-5-5', picks: ['New conversation (with recap)', 'Stay on Sonnet · Max (cheapest)'] })
+  const w = world(on, { messages: HISTORY, tokens: 90_000, model: 'claude-sonnet-5-6', picks: ['New conversation (with recap)', 'Stay on Sonnet · Max (cheapest)'] })
   mock.clock(on, { now: NOW })
   await $.turn.complete(DONE)
   const prompt = '!! The upload still fails intermittently after the retry change; find the root cause and fix it properly'
@@ -66,8 +66,8 @@ test('a costly switch mid-conversation offers switch, stay, or a new conversatio
   expect(w.submitted).toHaveLength(0)
 
   await $.prompt.submit(typed(prompt))
-  await step($.turn.step({ ...STEP, model: 'claude-sonnet-5-5' }))
-  expect(w.steps.at(-1)).toEqual({ model: 'claude-sonnet-5-5', effort: 'max' })
+  await step($.turn.step({ ...STEP, model: 'claude-sonnet-5-6' }))
+  expect(w.steps.at(-1)).toEqual({ model: 'claude-sonnet-5-6', effort: 'max' })
 })
 
 test('mid-conversation, a lighter task stays on the warm stronger model instead of re-reading everything', async ($, on) => {
@@ -84,7 +84,7 @@ test('the choice typed under Other is understood, else the recommended pick runs
   mock.clock(on, { now: NOW })
   await $.prompt.submit(typed('!! Refactor the scanner so caching and retries live in one module, then update its tests'))
   await step($.turn.step(STEP))
-  expect(w.steps.at(-1)).toEqual({ model: 'claude-sonnet-5-5', effort: 'max' })
+  expect(w.steps.at(-1)).toEqual({ model: 'claude-sonnet-5-6', effort: 'max' })
   await $.prompt.submit(typed('!! Refactor the uploader the same way, so retries and backoff live in one module as well'))
   expect(w.toasts.at(-1)).toBe('Didn\'t catch “whatever”: running on Opus · High.')
 })
@@ -98,7 +98,7 @@ test('the switches turn each part off for every session', async ($, on) => {
   await $.prompt.submit(typed('!! Refactor the scanner so caching and retries live in one module, then update its tests'))
   expect(w.asked).toHaveLength(0)
   await step($.turn.step(STEP))
-  expect(w.steps.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+  expect(w.steps.at(-1)).toEqual({ model: 'claude-opus-5-6', effort: 'high' })
   const on_ = await $.command.run({ command: 'chooser', args: '', ...COMMAND })
   expect(on_).toMatchObject({ text: 'Model chooser: on in every session.' })
 })
@@ -142,5 +142,5 @@ test('a session set to Fable stays on Fable: the chooser only sets the effort, a
   // The person moves it with a tag.
   await $.prompt.submit(typed('fix the flaky login test !opus'))
   await step($.turn.step(FABLE_STEP))
-  expect(w.steps.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+  expect(w.steps.at(-1)).toEqual({ model: 'claude-opus-5-6', effort: 'high' })
 })

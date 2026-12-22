@@ -69,7 +69,7 @@ test('a headless run with nothing attached is never held, read or asked', async 
 })
 
 test('when nothing can be copied, "New conversation" runs the prompt here instead of dropping it', async ($, on) => {
-  const w = world(on, { messages: HISTORY, tokens: 90_000, model: 'claude-sonnet-5-5', copies: false, picks: ['New conversation (with recap)'] })
+  const w = world(on, { messages: HISTORY, tokens: 90_000, model: 'claude-sonnet-5-6', copies: false, picks: ['New conversation (with recap)'] })
   mock.clock(on, { now: NOW })
   await $.turn.complete(DONE)
   const prompt = '!! The upload still fails intermittently after the retry change; find the root cause and fix it properly'

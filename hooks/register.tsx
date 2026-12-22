@@ -947,7 +947,7 @@ export const register: Register = (on, options) => {
     const beneath = await next(e)
 
     return (
-      <Box key="pilot-stack" flexDirection="column" width={e.props.bodyColumns}>
+      <Box key="pilot-stack" flexDirection="column">
         {beneath}
         <Box key="pilot-band" flexDirection="row" justifyContent="space-between" width={e.props.bodyColumns}>
           <Box flexShrink={1}>
