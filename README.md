@@ -151,6 +151,7 @@ claude plugin test .
 | `hooks/register.tsx` | the hooks: prompt interception, the upgrader pane, the chooser's confirm and band |
 | `hooks/decide.ts` | pure logic: rules, tags, switch costs, trust and turn-cost learning |
 | `hooks/prompts.ts` | the instructions the small models read |
+| `hooks/draw.ts` | the panel's palette and drawings, shared with the Overview mod (FT_Claude_Overwatch) |
 | `types/index.d.ts` | the shapes of the mod's state |
 | `tests/` | engine tests, with `world.ts` standing in for the store, the clock and the models |
 

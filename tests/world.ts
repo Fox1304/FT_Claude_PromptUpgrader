@@ -59,6 +59,8 @@ export type Setup = {
   hasBox?: boolean
   /** The 5-hour window's reading, in percent (none when absent). */
   fiveHour?: number
+  /** Claude Code's version (default: one that draws no icon inside a button). */
+  version?: string
 }
 
 export const HISTORY: SessionMessage[] = [
@@ -94,6 +96,7 @@ export const world = (on: On, setup: Setup = {}) => {
 
     return { value: undefined }
   })
+  on('session.version', () => ({ value: { version: setup.version ?? '2.1.300' } }))
   on('session.messages', () => ({ value: setup.messages ?? [] }))
   const window = { fiveHour: setup.fiveHour }
   on('session.usage', () => ({

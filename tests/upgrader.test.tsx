@@ -22,7 +22,7 @@ test('a substantial prompt waits while its panel asks the questions that matter'
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: 'Text', text: 'Step 1 of 2 · 2 questions' })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: 'Your prompt · cache scan results' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Cache scan results' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: 'What should the cache cover?' })).toBeDefined()
     expect((await ui.find({ key: 'opt:q1:0' }))?.text).toBe('● Scan results only')
     expect((await ui.find({ key: 'opt:q1:1' }))?.text).toBe('○ All API calls')
@@ -58,7 +58,7 @@ test('answers, own words and a model change go into the improved prompt, which l
   expect(JSON.stringify(rewrite?.prompt)).toContain('Also: Keep the cache in memory only')
 
   expect(await ui.find({ type: 'Text', text: 'Step 2 of 2 · Ready' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '✓ Improved prompt' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Improved prompt' })).toBeDefined()
   expect((await ui.find({ key: 'improved-text' }))?.props.text).toBe(IMPROVED)
   expect((await ui.find({ key: 'launch' }))?.props.label).toBe('▶ Launch on Opus · Extra')
   await ui.press({ key: 'model:sonnet' })
@@ -82,7 +82,7 @@ test('copy keeps the panel open; edit hands the prompt to the box and its next s
   await ui.press({ key: 'improve' })
   await ui.press({ key: 'copy' })
   expect(w.copied).toEqual([IMPROVED])
-  expect(await ui.find({ type: 'Text', text: '✓ Copied: paste it into any session.' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Copied: paste it into any session.' })).toBeDefined()
 
   await ui.press({ key: 'edit' })
   expect(w.filled).toEqual([IMPROVED])
@@ -119,9 +119,9 @@ test('a failed rewrite says why and offers to try again or send the prompt as is
   await $.prompt.submit(typed(PROMPT))
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'improve' })
-  expect(await ui.find({ type: 'Text', text: "⚠ Couldn't write the improved prompt: the answer came back in an unexpected shape." })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: "Couldn't write the improved prompt: the answer came back in an unexpected shape." })).toBeDefined()
   await ui.press({ key: 'retry' })
-  expect(await ui.find({ type: 'Text', text: "⚠ Couldn't write the improved prompt: the model sent back nothing." })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: "Couldn't write the improved prompt: the model sent back nothing." })).toBeDefined()
   await ui.press({ key: 'as-is' })
   expect(w.submitted).toEqual([{ text: PROMPT, origin: 'plugin', asUser: true }])
   await ui.unmount()

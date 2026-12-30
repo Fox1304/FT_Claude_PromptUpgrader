@@ -41,6 +41,13 @@ export type UpgradeQuestion = {
  */
 export type UpgradeAnswer = { choice?: number; text?: string; touched?: boolean; remembered?: boolean }
 
+/**
+ * What a text field of the panel is drawn with: the words it opened with, never the ones being typed. An app
+ * redraws the panel at each keystroke, and a field drawn with other words than before takes them, over newer
+ * ones and with the cursor out of place. `count` grows to replace a field with an empty one.
+ */
+export type Field = { text: string; count: number }
+
 /** An answer the person gave in an earlier upgrade of the same project, kept on this machine only. */
 export type RememberedAnswer = { topic: string; question: string; answer: string; at: number }
 
@@ -71,6 +78,8 @@ export type Upgrade = {
   /** Which group of three questions the panel shows (0 first); the questions before it were seen too. */
   batch: number
   answers: Record<string, UpgradeAnswer>
+  /** Each text field as drawn, by question id (absent in a panel opened by an earlier version). */
+  fields?: Record<string, Field>
   /** "Anything to add?" */
   extra: string
   improved: string

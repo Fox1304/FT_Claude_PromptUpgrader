@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, PromptOrigin, Register, RenderSurface } from 'claude-code'
+import type { Color, EngineInterface, PromptOrigin, Register, RenderChildren, RenderSurface } from 'claude-code'
 
-import type { Effort, ModelName, Pick, RememberedAnswer, SwitchCost, TrustEntry, TurnCost, Upgrade, UpgradeAnswer, UpgradeQuestion, UsageWindow } from '../types'
+import type { Effort, Field, ModelName, Pick, RememberedAnswer, SwitchCost, TrustEntry, TurnCost, Upgrade, UpgradeAnswer, UpgradeQuestion, UsageWindow } from '../types'
 import {
   BATCH_SIZE,
   EFFORTS,
@@ -46,6 +46,8 @@ import {
   wordCount,
 } from './decide'
 import type { Read } from './decide'
+import { MARK, MASCOT, PALETTE, TILE_SIZE, TRAIL_HEIGHT, drawIcon, drawMark, drawMascot, drawTrail } from './draw'
+import type { IconKind, Ink, MarkKind, Mood, TrailInput } from './draw'
 import { CLASSIFY_SYSTEM, READ_SYSTEM, RECAP_PROMPT, REWRITE_SYSTEM } from './prompts'
 
 const PLUGIN = 'prompt-pilot'
@@ -74,7 +76,35 @@ const config = {
   warnAt: 80,
 }
 
-const MODEL_COLOR: Record<ModelName, string> = { fable: 'permission', opus: 'claude', sonnet: 'suggestion', haiku: 'success' }
+const MODEL_COLOR: Record<ModelName, string> = { fable: PALETTE.queue, opus: 'claude', sonnet: PALETTE.crew, haiku: PALETTE.map }
+/** Text takes Claude's own theme colours, by what it means. */
+const INK_COLOR: Record<Ink, Color> = { claude: 'claude', ok: 'success', warn: 'warning', bad: 'error', mute: 'inactive' }
+
+/** « Anything to add? », among the panel's text fields. */
+const EXTRA_FIELD = 'extra'
+
+/**
+ * The rows a box holding a picture keeps for it (a row is 17 pixels at the smallest text size). The desktop app
+ * lifts the pictures out while it redraws: a row that shrank without its picture would move the scroll.
+ */
+const rowsOf = (pixels: number) => Math.ceil((pixels / 17) * 20) / 20
+
+/** The first release known to take a drawing inside a Button; an older one refuses the whole pane for it. */
+const ICON_BUTTONS_SINCE = [2, 1, 354] as const
+let iconButtons: Promise<boolean> | undefined
+const drawsIconButtons = ($: EngineInterface) => {
+  iconButtons ??= $.session.version().then(
+    ({ version }) => {
+      const parts = version.split(/[.-]/).slice(0, 3).map(Number)
+      const at = ICON_BUTTONS_SINCE.findIndex((since, index) => parts[index] !== since)
+
+      return at === -1 || (parts[at] ?? 0) > (ICON_BUTTONS_SINCE[at] ?? 0)
+    },
+    () => false,
+  )
+
+  return iconButtons
+}
 
 /** Prompts that come from elsewhere than the person (notifications, peers, other plugins) run on what runs now. */
 const NOT_THE_PERSON = new Set<PromptOrigin['kind']>([
@@ -470,6 +500,7 @@ const openUpgrade = async ($: EngineInterface, original: string, triage: Read, p
   const held = isForced ? pick0 : holdFable(pick0, from)
   const first = switchCost(held, from, conv.contextTokens, clock, now, config.cacheMs)
   const pick = keepIfTooLong(isForced ? held : keepStronger(held, from, first), from, conv.contextTokens)
+  const answers = Object.fromEntries(triage.questions.map(question => [question.id, startingAnswer(question, memory)]))
   const state: Upgrade = {
     id: `u${now}`,
     stage: 'questions',
@@ -477,7 +508,8 @@ const openUpgrade = async ($: EngineInterface, original: string, triage: Read, p
     intent: triage.intent,
     questions: triage.questions,
     batch: 0,
-    answers: Object.fromEntries(triage.questions.map(question => [question.id, startingAnswer(question, memory)])),
+    answers,
+    fields: fieldsOf(answers),
     extra: '',
     improved: '',
     previous: [],
@@ -504,26 +536,51 @@ const changeUpgrade = async ($: EngineInterface, change: (up: Upgrade) => Upgrad
   await update($, upgrade, up => (up ? change(up) : up))
 }
 
+/** Each question's field as it opens: with the words kept for it so far, under the key it had. */
+const fieldsOf = (answers: Record<string, UpgradeAnswer>, before: Record<string, Field> = {}): Record<string, Field> => ({
+  ...before,
+  ...Object.fromEntries(Object.entries(answers).map(([id, answer]) => [id, { text: answer.text ?? '', count: before[id]?.count ?? 0 }])),
+})
+
+/** An option wins over typed words: a new, empty field takes the place of the one that held them. */
 const choose = async ($: EngineInterface, id: string, choice: number) => {
-  await changeUpgrade($, up => ({ ...up, answers: { ...up.answers, [id]: { choice, touched: true } } }))
+  await changeUpgrade($, up => ({
+    ...up,
+    answers: { ...up.answers, [id]: { choice, touched: true } },
+    fields: up.answers[id]?.text ? { ...up.fields, [id]: { text: '', count: (up.fields?.[id]?.count ?? 0) + 1 } } : up.fields,
+  }))
 }
 
+/** Each change of a field: the words are kept for the rewrite, and the field is not drawn again with them. */
 const typeOwn = async ($: EngineInterface, id: string, text: string) => {
   await changeUpgrade($, up => ({ ...up, answers: { ...up.answers, [id]: { ...up.answers[id], text, touched: true } } }))
-}
-
-/** The next three questions (the answers so far stay). */
-const nextBatch = async ($: EngineInterface) => {
-  await changeUpgrade($, up => ({ ...up, batch: Math.min(up.batch + 1, batchCount(up.questions) - 1) }))
-}
-
-const previousBatch = async ($: EngineInterface) => {
-  await changeUpgrade($, up => ({ ...up, batch: Math.max(0, up.batch - 1) }))
 }
 
 const typeExtra = async ($: EngineInterface, text: string) => {
   await changeUpgrade($, up => ({ ...up, extra: text }))
 }
+
+/** Enter: the field goes on holding what was sent, on a surface that empties it too. */
+const keepField = async ($: EngineInterface, id: string, text: string) => {
+  await changeUpgrade($, up => ({ ...up, fields: { ...up.fields, [id]: { text, count: up.fields?.[id]?.count ?? 0 } } }))
+}
+
+const keepOwn = async ($: EngineInterface, id: string, text: string) => {
+  await typeOwn($, id, text)
+  await keepField($, id, text)
+}
+
+const keepExtra = async ($: EngineInterface, text: string) => {
+  await typeExtra($, text)
+  await keepField($, EXTRA_FIELD, text)
+}
+
+/** Another group of three questions (the answers so far stay, and their fields open with them). */
+const moveBatch = async ($: EngineInterface, by: 1 | -1) => {
+  await changeUpgrade($, up => ({ ...up, batch: Math.max(0, Math.min(up.batch + by, batchCount(up.questions) - 1)), fields: fieldsOf(up.answers, up.fields) }))
+}
+const nextBatch = ($: EngineInterface) => moveBatch($, 1)
+const previousBatch = ($: EngineInterface) => moveBatch($, -1)
 
 const repick = async ($: EngineInterface, change: { model?: ModelName; effort?: Effort }) => {
   const now = await $.clock.now()
@@ -986,248 +1043,394 @@ export const register: Register = (on, options) => {
   })
 
   // ── The upgrader's panel ─────────────────────────────────────────────────
+  // Its look is the Overview mod's: Claude and a trail at the top, then rounded cards, one colour per section.
 
   on('ui.render', { component: 'Pane', requestId: 'prompt-upgrader' }, async ($, e) => {
     const up = await read($, upgrade)
-    const { Box, Text, Button, Markdown } = $.ui.resolve(e)
-    const Input = e.surface === 'mobile' ? undefined : $.ui.resolve(e).Input
-    const width = Math.max(30, e.props.bodyColumns)
+    const table = $.ui.resolve(e)
+    const { Box, Text, Button, Markdown } = table
+    const Input = e.surface === 'mobile' ? undefined : table.Input
+    // Drawings go where a surface draws them; the terminal keeps to text and glyphs.
+    const Svg = e.surface !== 'terminal' && 'Svg' in table ? table.Svg : undefined
+    const hasIconButtons = e.surface === 'desktop' && Svg !== undefined && (await drawsIconButtons($))
 
     if (!up)
       return (
-        <Box flexDirection="column" paddingX={1}>
-          <Text dimColor wrap="wrap">
-            No prompt is being upgraded. Long new prompts open this panel; start one with ?? to ask for it, or with !! to skip it.
-          </Text>
+        <Box flexDirection="row" alignItems="center" columnGap={1}>
+          {Svg !== undefined ? (
+            <Box key="hero-art" flexShrink={0} height={rowsOf(MASCOT.height)}>
+              <Svg source={drawMascot('idle')} alt="Claude: idle" width={MASCOT.width} height={MASCOT.height} />
+            </Box>
+          ) : null}
+          <Box flexGrow={1} flexShrink={1}>
+            <Text dimColor wrap="wrap">
+              No prompt is being upgraded. Long new prompts open this panel; start one with ?? to ask for it, or with !! to skip it.
+            </Text>
+          </Box>
         </Box>
       )
 
-    const step = up.stage === 'questions' ? `Step 1 of 2 · ${batchLabel(up.questions.length, up.batch)}` : up.stage === 'writing' ? 'Step 2 of 2 · Writing' : up.stage === 'ready' ? 'Step 2 of 2 · Ready' : 'Step 2 of 2'
-    const header = (
-      <Box key="head" flexDirection="row" justifyContent="space-between">
-        <Text bold color="claude">
-          ✨ PROMPT UPGRADER
-        </Text>
-        <Text dimColor>{step}</Text>
+    /** The air between lines that belong together, in the apps. */
+    const GAP = Svg !== undefined ? 0.35 : 0
+
+    /** An icon where the surface draws them, a glyph elsewhere. */
+    const mark = (kind: MarkKind, glyph: string, ink: Ink, color?: Color) =>
+      Svg !== undefined ? (
+        <Box width={2.25} height={1} flexShrink={0} alignItems="center">
+          <Svg source={drawMark(kind, ink)} alt={glyph} width={MARK} height={MARK} />
+        </Box>
+      ) : (
+        <Text color={color}>{glyph} </Text>
+      )
+
+    /** A line led by its icon, in the colour of its meaning. */
+    const note = (key: string, kind: MarkKind, glyph: string, ink: Ink, words: string) => (
+      <Box key={key} flexDirection="row" marginTop={GAP}>
+        {mark(kind, glyph, ink, INK_COLOR[ink])}
+        <Box flexGrow={1} flexShrink={1}>
+          <Text color={INK_COLOR[ink]} dimColor={ink === 'mute'} wrap="wrap">
+            {words}
+          </Text>
+        </Box>
       </Box>
     )
-    const original = (
-      <Box key="original" flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1} marginTop={1}>
-        <Text dimColor bold>
-          Your prompt{up.intent ? ` · ${up.intent}` : ''}
-        </Text>
+
+    /** A quiet control: its icon and its words, or its glyph where a button takes no icon. */
+    const control = (key: string, kind: MarkKind, glyph: string, words: string, onPress: () => void, options: { ink?: Ink; isBright?: boolean; isBold?: boolean } = {}) => {
+      const { ink = 'mute', isBright = false, isBold = false } = options
+
+      return hasIconButtons && Svg !== undefined ? (
+        <Button key={key} plain label={words} onPress={onPress}>
+          <Box key={`face:${key}`} flexDirection="row" alignItems="center" columnGap={0.6}>
+            <Svg source={drawMark(kind, ink)} alt={glyph} width={MARK} height={MARK} />
+            <Text bold={isBold} dimColor={!isBright} hover={{ dimColor: false }}>
+              {words}
+            </Text>
+          </Box>
+        </Button>
+      ) : (
+        <Button key={key} plain onPress={onPress}>
+          <Text color={ink === 'mute' ? undefined : INK_COLOR[ink]} dimColor={ink === 'mute'}>
+            {glyph}
+          </Text>{' '}
+          <Text bold={isBold} dimColor={!isBright}>
+            {words}
+          </Text>
+        </Button>
+      )
+    }
+    const chip = (key: string, isOn: boolean, text: string, onPress: () => void) =>
+      control(key, isOn ? 'on' : 'off', isOn ? '●' : '○', text, onPress, { ink: isOn ? 'claude' : 'mute', isBright: true, isBold: isOn })
+
+    /** A framed button's words: the app draws them alone, the others with their glyph. */
+    const act = (glyph: string, words: string) => (hasIconButtons ? words : `${glyph} ${words}`)
+
+    /**
+     * A section: a rounded card in its own colour, faint behind it, headed by its icon on a tile. The one
+     * that needs the person is the strongest. The terminal frames that one and marks the others.
+     */
+    const section = (key: string, icon: IconKind, zone: string, title: string, aside: string, body: RenderChildren, isLoud = false) => (
+      <Box
+        key={`section:${key}`}
+        flexDirection="column"
+        marginTop={Svg !== undefined ? 0.5 : 1}
+        {...(Svg !== undefined
+          ? { borderStyle: 'round' as const, borderColor: `${zone}${isLoud ? '8c' : '3d'}`, backgroundColor: `${zone}${isLoud ? '1a' : '0f'}`, paddingX: 1.25, paddingY: 0.55 }
+          : isLoud
+            ? { borderStyle: 'round' as const, borderColor: zone, paddingX: 1 }
+            : {})}
+      >
+        <Box key={`section-head:${key}`} flexDirection="row" alignItems="center">
+          {Svg !== undefined ? (
+            <Box key={`section-icon:${key}`} marginRight={1} height={rowsOf(TILE_SIZE)} flexShrink={0} alignItems="center">
+              <Svg source={drawIcon(icon, zone)} alt={title} width={TILE_SIZE} height={TILE_SIZE} />
+            </Box>
+          ) : (
+            <Text color={zone}>▌ </Text>
+          )}
+          <Box key={`section-title:${key}`} flexGrow={1} flexShrink={1}>
+            <Text bold wrap="wrap">
+              {title}
+            </Text>
+          </Box>
+          {aside ? (
+            <Box marginLeft={1} flexShrink={0}>
+              <Text dimColor>{aside}</Text>
+            </Box>
+          ) : null}
+        </Box>
+        {body}
+      </Box>
+    )
+
+    /**
+     * A text field on its own line, the full width of its card and several lines tall. It is drawn with the
+     * words it opened with, never with the ones being typed (see `Field`).
+     */
+    const field = (id: string, key: string, placeholder: string, onType: (value: string) => void, onKeep: (value: string) => void) => {
+      const drawn = up.fields?.[id]
+
+      return Input ? (
+        <Box key={`field:${id}`} flexDirection="column" width="100%" marginTop={GAP}>
+          <Input
+            key={drawn?.count ? `${key}:${drawn.count}` : key}
+            placeholder={placeholder}
+            value={drawn?.text || undefined}
+            rows={2}
+            submitLabel="keep"
+            onInput={onType}
+            onSubmit={onKeep}
+          />
+        </Box>
+      ) : null
+    }
+
+    const [stepText, state, tone, mood] =
+      up.stage === 'questions'
+        ? [`Step 1 of 2 · ${batchLabel(up.questions.length, up.batch)}`, 'Waiting for you', 'warning', 'waiting' as Mood]
+        : up.stage === 'writing'
+          ? ['Step 2 of 2 · Writing', 'Working', 'claude', 'working' as Mood]
+          : up.stage === 'ready'
+            ? ['Step 2 of 2 · Ready', 'Ready', 'success', 'done' as Mood]
+            : ['Step 2 of 2', 'Not written', 'error', 'idle' as Mood]
+    const trailWidth = Math.round(Math.min(760, Math.max(220, e.props.bodyColumns * 7.8)))
+    const trail: TrailInput['goals'] =
+      up.stage === 'questions'
+        ? [{ status: 'active', progress: Math.round(((up.batch + 0.5) / batchCount(up.questions)) * 100) }, { status: 'planned' }]
+        : [{ status: 'done' }, up.stage === 'writing' ? { status: 'active', progress: 50 } : { status: up.stage === 'ready' ? 'done' : 'waiting' }]
+    const header = (
+      <Box key="head" flexDirection="column">
+        <Box key="hero" flexDirection="row" alignItems="center" columnGap={1} {...(Svg !== undefined ? { minHeight: rowsOf(MASCOT.height) } : {})}>
+          {Svg !== undefined ? <Svg source={drawMascot(mood)} alt={`Claude: ${state}`} width={MASCOT.width} height={MASCOT.height} /> : null}
+          <Box key="hero-words" flexDirection="column" flexGrow={1} flexShrink={1}>
+            <Text {...(Svg !== undefined ? { size: 'heading' as const, weight: 'semibold' as const } : { bold: true })} wrap="wrap">
+              {up.intent ? cap(up.intent) : 'Prompt upgrader'}
+            </Text>
+            <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
+              <Text bold color={tone}>
+                {state}
+              </Text>
+              <Text dimColor>{stepText}</Text>
+            </Box>
+          </Box>
+        </Box>
+        {Svg !== undefined ? (
+          <Box key="trail" marginTop={0.75} marginBottom={0.4} height={rowsOf(TRAIL_HEIGHT)}>
+            <Svg source={drawTrail({ width: trailWidth, goals: trail })} alt={stepText} width={trailWidth} height={TRAIL_HEIGHT} />
+          </Box>
+        ) : null}
+      </Box>
+    )
+    const original = section(
+      'prompt',
+      'prompt',
+      PALETTE.recent,
+      'Your prompt',
+      `${wordCount(up.original)} words`,
+      <Box key="original" marginTop={GAP}>
         <Text dimColor wrap="wrap">
           {clip(up.original.replace(/\s+/g, ' '), up.stage === 'questions' ? 360 : 160)}
         </Text>
+      </Box>,
+    )
+
+    const chips = (key: string, name: string, choices: RenderChildren) => (
+      <Box key={key} flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={GAP} marginTop={GAP}>
+        <Text dimColor>{name}</Text>
+        {choices}
+      </Box>
+    )
+    const isPickOpen = up.stage === 'ready' || up.chipsOpen
+    const runsOn = up.chooser
+      ? section(
+          'runs',
+          'runs',
+          PALETTE.crew,
+          'Runs on',
+          meter(up.pick.effort),
+          <Box key="runs-body" flexDirection="column">
+            <Box key="pick-line" flexDirection="row" flexWrap="wrap" columnGap={1} marginTop={GAP}>
+              <Text color={MODEL_COLOR[up.pick.model]} bold>
+                ◆ {label(up.pick)}
+              </Text>
+              <Text dimColor>
+                {up.pick.reason}
+                {up.pick.by === 'you' ? ' · your choice' : ''}
+              </Text>
+              {up.stage === 'questions' ? control('chips', up.chipsOpen ? 'open' : 'closed', up.chipsOpen ? '▾' : '▸', up.chipsOpen ? 'hide' : 'change', () => void toggleChips($), { isBright: true }) : null}
+            </Box>
+            {isPickOpen ? chips('models', 'Model', MODELS.map(model => chip(`model:${model}`, up.pick.model === model, MODEL_LABEL[model], () => void repick($, { model })))) : null}
+            {isPickOpen ? chips('efforts', 'Effort', EFFORTS.map(effort => chip(`effort:${effort}`, up.pick.effort === effort, EFFORT_LABEL[effort], () => void repick($, { effort })))) : null}
+            {isPickOpen && up.switch.kind !== 'none'
+              ? up.switch.kind === 'costly'
+                ? note('switch', 'late', '⚠', 'warn', up.switch.note)
+                : note('switch', 'help', 'ⓘ', 'mute', up.switch.note)
+              : null}
+          </Box>,
+        )
+      : null
+    const actions = (buttons: RenderChildren) => (
+      <Box key="actions" flexDirection="row" flexWrap="wrap" columnGap={Svg !== undefined ? 1 : 2} rowGap={GAP} marginTop={Svg !== undefined ? 0.75 : 1}>
+        {buttons}
       </Box>
     )
 
-    const chip = (key: string, isOn: boolean, text: string, onPress: () => void) => (
-      <Button key={key} plain onPress={onPress}>
-        <Text color={isOn ? 'claude' : 'subtle'}>{isOn ? '●' : '○'}</Text> <Text bold={isOn}>{text}</Text>
-      </Button>
-    )
+    if (up.stage === 'questions') {
+      const nextCount = batchOf(up.questions, up.batch + 1).length
+      const hasMore = up.batch < batchCount(up.questions) - 1
 
-    const modelRows = up.chooser ? (
-      <Box key="model" flexDirection="column" marginTop={1}>
-        <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-          <Text bold>Model </Text>
-          {MODELS.map(model => chip(`model:${model}`, up.pick.model === model, MODEL_LABEL[model], () => void repick($, { model })))}
-        </Box>
-        <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-          <Text bold>Effort</Text>
-          {EFFORTS.map(effort => chip(`effort:${effort}`, up.pick.effort === effort, EFFORT_LABEL[effort], () => void repick($, { effort })))}
-        </Box>
-        <Text dimColor wrap="wrap">
-          {meter(up.pick.effort)} {up.pick.reason}
-          {up.pick.by === 'you' ? ' · your choice' : ''}
-        </Text>
-        {up.switch.kind !== 'none' ? (
-          <Text color={up.switch.kind === 'costly' ? 'warning' : undefined} dimColor={up.switch.kind !== 'costly'} wrap="wrap">
-            {up.switch.kind === 'costly' ? '⚠ ' : 'ⓘ '}
-            {up.switch.note}
-          </Text>
-        ) : null}
-      </Box>
-    ) : null
-
-    const pickLine = up.chooser ? (
-      <Box key="pick-line" flexDirection="row" flexWrap="wrap" columnGap={1} marginTop={1}>
-        <Text dimColor>Runs on</Text>
-        <Text color={MODEL_COLOR[up.pick.model]} bold>
-          ◆ {label(up.pick)}
-        </Text>
-        <Text dimColor>{up.pick.reason}</Text>
-        <Button key="chips" plain onPress={() => void toggleChips($)}>
-          <Text color="suggestion">{up.chipsOpen ? '▾ hide' : '▸ change'}</Text>
-        </Button>
-      </Box>
-    ) : null
-
-    if (up.stage === 'questions')
       return (
-        <Box flexDirection="column" paddingX={1} width={width}>
+        <Box flexDirection="column">
           {header}
           {original}
-          {batchOf(up.questions, up.batch).map((question: UpgradeQuestion, offset: number) => {
-            const index = up.batch * BATCH_SIZE + offset
-            const answer = up.answers[question.id] ?? {}
-            const ownWords = answer.text?.trim() ?? ''
+          {section(
+            'ask',
+            'ask',
+            PALETTE.move,
+            'Questions for you',
+            '',
+            <Box key="questions" flexDirection="column">
+              {batchOf(up.questions, up.batch).map((question: UpgradeQuestion, offset: number) => {
+                const index = up.batch * BATCH_SIZE + offset
+                const answer = up.answers[question.id] ?? {}
+                const ownWords = answer.text?.trim() ?? ''
 
-            return (
-              <Box key={`q:${question.id}`} flexDirection="column" marginTop={1}>
-                <Text>
-                  <Text color="claude" bold>
-                    {index + 1}
-                  </Text>
-                  <Text bold> {question.topic.toUpperCase()}</Text>
-                </Text>
-                <Text wrap="wrap">{question.question}</Text>
-                {answer.remembered && !answer.touched ? (
-                  <Text key={`remembered:${question.id}`} dimColor>
-                    ↺ Your earlier answer in this project
-                  </Text>
-                ) : null}
-                <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
-                  {question.options.map((option, choice) =>
-                    chip(`opt:${question.id}:${choice}`, !ownWords && answer.choice === choice, option, () => void choose($, question.id, choice)),
-                  )}
+                return (
+                  <Box key={`q:${question.id}`} flexDirection="column" marginTop={offset === 0 ? GAP : 1}>
+                    {/* The memory's note stands on this line, so the field beneath does not move when typing takes it away. */}
+                    <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
+                      <Text dimColor>
+                        {index + 1} · {question.topic}
+                      </Text>
+                      {answer.remembered && !answer.touched ? (
+                        <Text key={`remembered:${question.id}`} dimColor>
+                          ↺ Your earlier answer in this project
+                        </Text>
+                      ) : null}
+                    </Box>
+                    <Text bold wrap="wrap">
+                      {question.question}
+                    </Text>
+                    <Box flexDirection="row" flexWrap="wrap" columnGap={2} rowGap={GAP} marginTop={GAP}>
+                      {question.options.map((option, choice) =>
+                        chip(`opt:${question.id}:${choice}`, !ownWords && answer.choice === choice, option, () => void choose($, question.id, choice)),
+                      )}
+                    </Box>
+                    {field(question.id, `own:${question.id}`, 'Or type your own answer…', value => void typeOwn($, question.id, value), value => void keepOwn($, question.id, value))}
+                  </Box>
+                )
+              })}
+              {Input ? (
+                <Box key="extra" flexDirection="column" marginTop={1}>
+                  <Text bold>Anything to add?</Text>
+                  {field(EXTRA_FIELD, 'extra-input', 'Optional: a detail, a constraint…', value => void typeExtra($, value), value => void keepExtra($, value))}
                 </Box>
-                {Input ? (
-                  <Input
-                    key={`own:${question.id}`}
-                    placeholder="Or type your own answer…"
-                    value={answer.text ?? ''}
-                    onInput={value => void typeOwn($, question.id, value)}
-                    onSubmit={value => void typeOwn($, question.id, value)}
-                  />
-                ) : null}
-              </Box>
-            )
-          })}
-          {Input ? (
-            <Box key="extra" flexDirection="column" marginTop={1}>
-              <Text bold>Anything to add?</Text>
-              <Input key="extra-input" placeholder="Optional: a detail, a constraint…" value={up.extra} onInput={value => void typeExtra($, value)} onSubmit={value => void typeExtra($, value)} />
-            </Box>
-          ) : null}
-          {pickLine}
-          {up.chipsOpen ? modelRows : null}
-          <Box key="actions" flexDirection="row" flexWrap="wrap" columnGap={2} marginTop={1}>
-            {up.batch > 0 ? <Button key="back" label="← Previous" hotkey="b" onPress={() => void previousBatch($)} /> : null}
-            {up.batch < batchCount(up.questions) - 1 ? (
-              <Button
-                key="more"
-                label={`Next ${batchOf(up.questions, up.batch + 1).length === 1 ? 'question' : `${batchOf(up.questions, up.batch + 1).length} questions`} →`}
-                variant="primary"
-                hotkey="m"
-                autoFocus
-                onPress={() => void nextBatch($)}
-              />
-            ) : null}
-            {up.batch < batchCount(up.questions) - 1 ? (
-              <Button key="improve" label="✨ Improve now" hotkey="i" onPress={() => void writeUpgrade($)} />
+              ) : null}
+            </Box>,
+            true,
+          )}
+          {runsOn}
+          {actions([
+            up.batch > 0 ? <Button key="back" label="← Previous" hotkey="b" onPress={() => void previousBatch($)} /> : null,
+            hasMore ? (
+              <Button key="more" label={`Next ${nextCount === 1 ? 'question' : `${nextCount} questions`} →`} variant="primary" hotkey="m" autoFocus onPress={() => void nextBatch($)} />
+            ) : null,
+            hasMore ? (
+              <Button key="improve" label={act('✨', 'Improve now')} hotkey="i" onPress={() => void writeUpgrade($)} />
             ) : (
-              <Button key="improve" label="✨ Improve prompt" variant="primary" hotkey="i" autoFocus onPress={() => void writeUpgrade($)} />
-            )}
-            <Button key="as-is" label="Send as is" hotkey="s" onPress={() => void launch($, 'original')} />
-            <Button key="cancel" label="Cancel" hotkey="x" onPress={() => void cancelFromPane($)} />
+              <Button key="improve" label={act('✨', 'Improve prompt')} variant="primary" hotkey="i" autoFocus onPress={() => void writeUpgrade($)} />
+            ),
+            <Button key="as-is" label="Send as is" hotkey="s" onPress={() => void launch($, 'original')} />,
+            <Button key="cancel" label="Cancel" hotkey="x" onPress={() => void cancelFromPane($)} />,
+          ])}
+          <Box key="cancel-note" marginTop={GAP}>
+            <Text dimColor wrap="wrap">
+              Cancel or Esc puts your prompt back in the box.
+            </Text>
           </Box>
-          <Text dimColor>Cancel or Esc puts your prompt back in the box.</Text>
         </Box>
       )
+    }
 
     if (up.stage === 'writing')
       return (
-        <Box flexDirection="column" paddingX={1} width={width}>
+        <Box flexDirection="column">
           {header}
           {original}
-          <Text key="writing" color="claude" bold>
-            ◌ Writing your improved prompt…
-          </Text>
-          <Box key="answers" flexDirection="column" marginTop={1}>
-            {seenQuestions(up.questions, up.batch).map(question => {
-              const answer = up.answers[question.id]
-              const words = answer?.text?.trim() || (answer?.choice !== undefined ? question.options[answer.choice] : '')
-
-              return (
+          {section(
+            'improved',
+            'improved',
+            PALETTE.claude,
+            'Writing your improved prompt…',
+            '',
+            <Box key="answers" flexDirection="column" marginTop={GAP}>
+              {seenQuestions(up.questions, up.batch).map(question => (
                 <Text key={`a:${question.id}`} dimColor wrap="wrap">
-                  {question.topic}: {words || '—'}
+                  {question.topic}: {answerWords(question, up.answers[question.id]) || '—'}
                 </Text>
-              )
-            })}
-            {up.extra.trim() ? (
-              <Text key="a:extra" dimColor wrap="wrap">
-                Also: {up.extra.trim()}
-              </Text>
-            ) : null}
-          </Box>
-          <Box key="actions" flexDirection="row" columnGap={2} marginTop={1}>
-            <Button key="as-is" label="Send as is" hotkey="s" onPress={() => void launch($, 'original')} />
-          </Box>
+              ))}
+              {up.extra.trim() ? (
+                <Text key="a:extra" dimColor wrap="wrap">
+                  Also: {up.extra.trim()}
+                </Text>
+              ) : null}
+            </Box>,
+          )}
+          {actions(<Button key="as-is" label="Send as is" hotkey="s" onPress={() => void launch($, 'original')} />)}
         </Box>
       )
 
     if (up.stage === 'failed')
       return (
-        <Box flexDirection="column" paddingX={1} width={width}>
+        <Box flexDirection="column">
           {header}
           {original}
-          <Text key="error" color="warning" wrap="wrap">
-            ⚠ {up.error}
-          </Text>
-          <Box key="actions" flexDirection="row" columnGap={2} marginTop={1}>
-            <Button key="retry" label="Try again" variant="primary" hotkey="r" autoFocus onPress={() => void writeUpgrade($)} />
-            <Button key="as-is" label="Send as is" hotkey="s" onPress={() => void launch($, 'original')} />
-            <Button key="cancel" label="Cancel" hotkey="x" onPress={() => void cancelFromPane($)} />
-          </Box>
+          {section('improved', 'improved', PALETTE.bad, 'Improved prompt', '', note('error', 'late', '⚠', 'bad', up.error), true)}
+          {actions([
+            <Button key="retry" label="Try again" variant="primary" hotkey="r" autoFocus onPress={() => void writeUpgrade($)} />,
+            <Button key="as-is" label="Send as is" hotkey="s" onPress={() => void launch($, 'original')} />,
+            <Button key="cancel" label="Cancel" hotkey="x" onPress={() => void cancelFromPane($)} />,
+          ])}
         </Box>
       )
 
+    const isGoodNews = up.notice.startsWith('✓') || up.notice.startsWith('Copied')
+
     return (
-      <Box flexDirection="column" paddingX={1} width={width}>
+      <Box flexDirection="column">
         {header}
-        <Box key="improved-head" flexDirection="row" justifyContent="space-between" marginTop={1}>
-          <Text bold color="success">
-            ✓ Improved prompt
-          </Text>
-          <Text dimColor>
-            {wordCount(up.original)} → {wordCount(up.improved)} words
-          </Text>
-        </Box>
-        <Box key="improved" flexDirection="column" borderStyle="round" borderColor="claude" paddingX={1}>
-          <Markdown key="improved-text" text={up.improved} />
-        </Box>
-        {up.previous.length > 0 ? (
-          <Button key="undo" plain onPress={() => void undoTweak($)}>
-            <Text color="suggestion">↶ Undo the last change</Text>
-          </Button>
-        ) : null}
-        {modelRows}
-        {Input ? (
-          <Box key="tweak" flexDirection="column" marginTop={1}>
-            <Input key="tweak-input" placeholder="Ask for a change: shorter, add tests…, then Enter" onSubmit={value => void (value.trim() ? writeUpgrade($, value) : undefined)} />
-          </Box>
-        ) : null}
-        {up.notice ? (
-          <Text key="notice" color={up.notice.startsWith('✓') || up.notice.startsWith('Copied') ? 'success' : 'warning'} wrap="wrap">
-            {up.notice}
-          </Text>
-        ) : null}
-        <Box key="actions" flexDirection="row" flexWrap="wrap" columnGap={2} marginTop={1}>
-          <Button
-            key="launch"
-            label={up.chooser ? `▶ Launch on ${label(up.pick)}` : '▶ Launch'}
-            variant="primary"
-            hotkey="l"
-            autoFocus
-            onPress={() => void launch($, 'improved')}
-          />
-          <Button key="copy" label="Copy" hotkey="c" onPress={press => void copyImproved($, press.surface)} />
-          <Button key="edit" label="Edit in box" hotkey="e" onPress={press => void editImproved($, press.surface)} />
-          <Button key="original" label="Send original" hotkey="o" onPress={() => void launch($, 'original')} />
-          {up.switch.kind === 'costly' ? <Button key="new" label="New conversation" hotkey="n" onPress={press => void newConversation($, press.surface)} /> : null}
-        </Box>
+        {section(
+          'improved',
+          'improved',
+          PALETTE.ok,
+          'Improved prompt',
+          `${wordCount(up.original)} → ${wordCount(up.improved)} words`,
+          <Box key="improved" flexDirection="column" marginTop={GAP}>
+            <Markdown key="improved-text" text={up.improved} />
+            {up.previous.length > 0 ? <Box marginTop={GAP}>{control('undo', 'undo', '↶', 'Undo the last change', () => void undoTweak($))}</Box> : null}
+            {Input ? (
+              <Box key="tweak" flexDirection="column" width="100%" marginTop={Svg !== undefined ? 0.75 : 1}>
+                <Input
+                  key="tweak-input"
+                  placeholder="Ask for a change: shorter, add tests…"
+                  rows={2}
+                  submitLabel="rewrite"
+                  onSubmit={value => void (value.trim() ? writeUpgrade($, value) : undefined)}
+                />
+              </Box>
+            ) : null}
+          </Box>,
+          true,
+        )}
+        {runsOn}
+        {up.notice ? note('notice', isGoodNews ? 'done' : 'late', isGoodNews ? '✓' : '⚠', isGoodNews ? 'ok' : 'warn', up.notice.replace(/^✓ /, '')) : null}
+        {actions([
+          <Button key="launch" label={act('▶', up.chooser ? `Launch on ${label(up.pick)}` : 'Launch')} variant="primary" hotkey="l" autoFocus onPress={() => void launch($, 'improved')} />,
+          <Button key="copy" label="Copy" hotkey="c" onPress={press => void copyImproved($, press.surface)} />,
+          <Button key="edit" label="Edit in box" hotkey="e" onPress={press => void editImproved($, press.surface)} />,
+          <Button key="original" label="Send original" hotkey="o" onPress={() => void launch($, 'original')} />,
+          up.switch.kind === 'costly' ? <Button key="new" label="New conversation" hotkey="n" onPress={press => void newConversation($, press.surface)} /> : null,
+        ])}
       </Box>
     )
   })
