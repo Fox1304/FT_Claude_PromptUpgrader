@@ -1185,6 +1185,11 @@ export const register: Register = (on, options) => {
       ) : null
     }
 
+    // The apps scroll a focused button into view, and these stand at the very bottom: only the terminal, where Enter needs one, starts on it.
+    const startsFocused = e.surface === 'terminal' ? { autoFocus: true as const } : {}
+    // While a change is being written the prompt stays on screen: a short card in its place would send the scroll back to the top.
+    const isRewriting = up.stage === 'writing' && up.improved !== ''
+
     const [stepText, state, tone, mood] =
       up.stage === 'questions'
         ? [`Step 1 of 2 · ${batchLabel(up.questions.length, up.batch)}`, 'Waiting for you', 'warning', 'waiting' as Mood]
@@ -1240,7 +1245,7 @@ export const register: Register = (on, options) => {
         {choices}
       </Box>
     )
-    const isPickOpen = up.stage === 'ready' || up.chipsOpen
+    const isPickOpen = up.stage === 'ready' || isRewriting || up.chipsOpen
     const runsOn = up.chooser
       ? section(
           'runs',
@@ -1333,12 +1338,12 @@ export const register: Register = (on, options) => {
           {actions([
             up.batch > 0 ? <Button key="back" label="← Previous" hotkey="b" onPress={() => void previousBatch($)} /> : null,
             hasMore ? (
-              <Button key="more" label={`Next ${nextCount === 1 ? 'question' : `${nextCount} questions`} →`} variant="primary" hotkey="m" autoFocus onPress={() => void nextBatch($)} />
+              <Button key="more" label={`Next ${nextCount === 1 ? 'question' : `${nextCount} questions`} →`} variant="primary" hotkey="m" {...startsFocused} onPress={() => void nextBatch($)} />
             ) : null,
             hasMore ? (
               <Button key="improve" label={act('✨', 'Improve now')} hotkey="i" onPress={() => void writeUpgrade($)} />
             ) : (
-              <Button key="improve" label={act('✨', 'Improve prompt')} variant="primary" hotkey="i" autoFocus onPress={() => void writeUpgrade($)} />
+              <Button key="improve" label={act('✨', 'Improve prompt')} variant="primary" hotkey="i" {...startsFocused} onPress={() => void writeUpgrade($)} />
             ),
             <Button key="as-is" label="Send as is" hotkey="s" onPress={() => void launch($, 'original')} />,
             <Button key="cancel" label="Cancel" hotkey="x" onPress={() => void cancelFromPane($)} />,
@@ -1352,7 +1357,7 @@ export const register: Register = (on, options) => {
       )
     }
 
-    if (up.stage === 'writing')
+    if (up.stage === 'writing' && !isRewriting)
       return (
         <Box flexDirection="column">
           {header}
@@ -1387,7 +1392,7 @@ export const register: Register = (on, options) => {
           {original}
           {section('improved', 'improved', PALETTE.bad, 'Improved prompt', '', note('error', 'late', '⚠', 'bad', up.error), true)}
           {actions([
-            <Button key="retry" label="Try again" variant="primary" hotkey="r" autoFocus onPress={() => void writeUpgrade($)} />,
+            <Button key="retry" label="Try again" variant="primary" hotkey="r" {...startsFocused} onPress={() => void writeUpgrade($)} />,
             <Button key="as-is" label="Send as is" hotkey="s" onPress={() => void launch($, 'original')} />,
             <Button key="cancel" label="Cancel" hotkey="x" onPress={() => void cancelFromPane($)} />,
           ])}
@@ -1402,21 +1407,28 @@ export const register: Register = (on, options) => {
         {section(
           'improved',
           'improved',
-          PALETTE.ok,
-          'Improved prompt',
+          isRewriting ? PALETTE.claude : PALETTE.ok,
+          isRewriting ? 'Writing your change…' : 'Improved prompt',
           `${wordCount(up.original)} → ${wordCount(up.improved)} words`,
           <Box key="improved" flexDirection="column" marginTop={GAP}>
             <Markdown key="improved-text" text={up.improved} />
             {up.previous.length > 0 ? <Box marginTop={GAP}>{control('undo', 'undo', '↶', 'Undo the last change', () => void undoTweak($))}</Box> : null}
             {Input ? (
               <Box key="tweak" flexDirection="column" width="100%" marginTop={Svg !== undefined ? 0.75 : 1}>
-                <Input
-                  key="tweak-input"
-                  placeholder="Ask for a change: shorter, add tests…"
-                  rows={2}
-                  submitLabel="rewrite"
-                  onSubmit={value => void (value.trim() ? writeUpgrade($, value) : undefined)}
-                />
+                {isRewriting ? (
+                  // As tall as the field it stands in for, which comes back empty.
+                  <Box key="tweak-wait" height={2}>
+                    <Text color={INK_COLOR.claude}>Writing your change…</Text>
+                  </Box>
+                ) : (
+                  <Input
+                    key="tweak-input"
+                    placeholder="Ask for a change: shorter, add tests…"
+                    rows={2}
+                    submitLabel="rewrite"
+                    onSubmit={value => void (value.trim() ? writeUpgrade($, value) : undefined)}
+                  />
+                )}
               </Box>
             ) : null}
           </Box>,
@@ -1425,7 +1437,7 @@ export const register: Register = (on, options) => {
         {runsOn}
         {up.notice ? note('notice', isGoodNews ? 'done' : 'late', isGoodNews ? '✓' : '⚠', isGoodNews ? 'ok' : 'warn', up.notice.replace(/^✓ /, '')) : null}
         {actions([
-          <Button key="launch" label={act('▶', up.chooser ? `Launch on ${label(up.pick)}` : 'Launch')} variant="primary" hotkey="l" autoFocus onPress={() => void launch($, 'improved')} />,
+          <Button key="launch" label={act('▶', up.chooser ? `Launch on ${label(up.pick)}` : 'Launch')} variant="primary" hotkey="l" {...startsFocused} onPress={() => void launch($, 'improved')} />,
           <Button key="copy" label="Copy" hotkey="c" onPress={press => void copyImproved($, press.surface)} />,
           <Button key="edit" label="Edit in box" hotkey="e" onPress={press => void editImproved($, press.surface)} />,
           <Button key="original" label="Send original" hotkey="o" onPress={() => void launch($, 'original')} />,

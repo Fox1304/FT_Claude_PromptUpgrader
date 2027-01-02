@@ -35,6 +35,8 @@ export type Asked = { question: string; header: string; options: string[] }
 export type DialogQuestion = { question: string; header: string; options: string[]; descriptions: string[] }
 
 export type Setup = {
+  /** Holds a model call back until the promise it returns settles. */
+  hold?: () => Promise<void> | undefined
   /** The conversation so far. */
   messages?: SessionMessage[]
   /** Tokens the last response was answered over. */
@@ -113,8 +115,10 @@ export const world = (on: On, setup: Setup = {}) => {
   on('model.complete', ($, e) => {
     completions.push({ model: e.model, system: e.system ?? '', prompt: e.prompt })
     const text = (e.model === 'sonnet' ? sonnet : haiku).shift()
+    const answer = { value: text === undefined ? { isAnswered: false as const, reason: 'empty-reply' as const, usage: USAGE } : { isAnswered: true as const, text, usage: USAGE } }
+    const pending = setup.hold?.()
 
-    return { value: text === undefined ? { isAnswered: false, reason: 'empty-reply', usage: USAGE } : { isAnswered: true, text, usage: USAGE } }
+    return pending === undefined ? answer : pending.then(() => answer)
   })
   on('model.fork', () => ({ value: { isAnswered: true, text: 'Goal: scanner caching. Done: src/scanner/cache.ts.', usage: USAGE } }))
   on('tool.call', { tool: 'AskUserQuestion' }, ($, e) => {

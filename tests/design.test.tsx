@@ -57,3 +57,38 @@ test('the apps draw the cards, icons and mascot of the Overview; no drawing can 
   expect(await terminal.find({ type: 'Svg' })).toBeUndefined()
   await terminal.unmount()
 })
+
+test('in the apps nothing pulls the scroll: no button takes the focus, and a change is written with the prompt still on screen', async ($, on) => {
+  const shorter = '<prompt>\nCache scan results.\n</prompt>\nPICK: opus high | small feature'
+  let held: Promise<void> | undefined
+  world(on, { haiku: [READ_WITH_QUESTIONS], sonnet: [REWRITE, shorter], hold: () => held })
+  mock.clock(on, { now: NOW })
+  await $.prompt.submit(typed(PROMPT))
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await terminal.find({ key: 'improve' }))?.props.autoFocus).toBe(true)
+  await terminal.unmount()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const expectNoFocus = async () => {
+    for (const button of await ui.findAll({ type: 'Button' })) expect(button.props.autoFocus).toBeUndefined()
+  }
+  await expectNoFocus()
+  await ui.press({ key: 'improve' })
+  await expectNoFocus()
+  const before = (await ui.find({ key: 'improved-text' }))?.props.text
+  expect(before).toBeDefined()
+  let answer = () => {}
+  held = new Promise(resolve => {
+    answer = resolve
+  })
+  const rewriting = ui.input({ key: 'tweak-input', text: 'shorter' })
+  for (let turn = 0; turn < 50 && (await ui.find({ key: 'tweak-wait' })) === undefined; turn++) await Promise.resolve()
+  expect(await ui.find({ key: 'tweak-wait' })).toBeDefined()
+  expect((await ui.find({ key: 'improved-text' }))?.props.text).toBe(before)
+  for (const key of ['model:opus', 'launch']) expect(await ui.find({ key })).toBeDefined()
+  answer()
+  await rewriting
+  for (let turn = 0; turn < 50 && (await ui.find({ key: 'tweak-wait' })) !== undefined; turn++) await Promise.resolve()
+  expect((await ui.find({ key: 'improved-text' }))?.props.text).toBe('Cache scan results.')
+  expect(await ui.find({ key: 'tweak-input' })).toBeDefined()
+  await ui.unmount()
+})
